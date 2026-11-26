@@ -19,6 +19,7 @@ from pydantic_ai._instrumentation import (
     DEFAULT_INSTRUMENTATION_VERSION,
     InstrumentationNames,
     MessageJsonCache,
+    current_model_request_span,
     get_agent_run_baggage_attributes,
     get_instructions,
     has_stale_message_json,
@@ -32,6 +33,7 @@ from pydantic_ai._instrumentation import (
     redact_binary_content,
     safe_to_json,
     serialize_any,
+    set_error_status as _set_error_status,
 )
 from pydantic_ai._output import build_retried_tool_return
 from pydantic_ai._utils import UNSET, Unset
@@ -453,13 +455,19 @@ class Instrumentation(AbstractCapability[Any]):
         ) as (finish, _):
             captured_response: ModelResponse | None = None
             captured_time_to_first_chunk: float | None = None
+            captured_stream_error: Exception | None = None
 
             segments: list[ModelResponse] = []
 
-            def capture_response(response: ModelResponse | None, time_to_first_chunk: float | None) -> None:
-                nonlocal captured_response, captured_time_to_first_chunk
+            def capture_response(
+                response: ModelResponse | None,
+                time_to_first_chunk: float | None,
+                stream_error: Exception | None = None,
+            ) -> None:
+                nonlocal captured_response, captured_time_to_first_chunk, captured_stream_error
                 captured_response = response
                 captured_time_to_first_chunk = time_to_first_chunk
+                captured_stream_error = stream_error
 
             with (
                 model_response_span_capture(request_context, capture_response),
@@ -467,7 +475,7 @@ class Instrumentation(AbstractCapability[Any]):
             ):
                 try:
                     response = await handler(request_context)
-                except BaseException:
+                except BaseException as error:
                     if captured_response is None:
                         # Preserve the entry state for the enclosing run span. The chat span records
                         # request content only after the request reaches the model-call boundary.
@@ -482,6 +490,19 @@ class Instrumentation(AbstractCapability[Any]):
                         # The provider served this request even if a later hook rejected the response
                         # (e.g. `after_model_request` raising `ModelRetry`), so its cache usage counts.
                         self._record_cache_health(request_context, captured_response, segments)
+                        if captured_stream_error is not None and not isinstance(error, Exception):
+                            if (span := current_model_request_span()) is not None:
+                                _record_exception(
+                                    span,
+                                    captured_stream_error,
+                                    include_content=self.settings.include_content,
+                                    escaped=False,
+                                )
+                                _set_error_status(
+                                    span,
+                                    captured_stream_error,
+                                    include_content=self.settings.include_content,
+                                )
                     raise
 
                 prepared_request_context = finish(

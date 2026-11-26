@@ -2797,6 +2797,11 @@ class ModelRequestNode(AgentNode[DepsT, NodeRunEndT]):
             _drop_unanswered_request_scoped_prompts(ctx.state)
             raise
 
+    @staticmethod
+    def _stream_span_error(agent_stream: result.AgentStream[Any, Any], stream_error: BaseException) -> Exception | None:
+        model_error = agent_stream._model_stream_error  # pyright: ignore[reportPrivateUsage]
+        return model_error if model_error is stream_error else None
+
     @asynccontextmanager
     async def stream(
         self,
@@ -2918,9 +2923,12 @@ class ModelRequestNode(AgentNode[DepsT, NodeRunEndT]):
                     req_ctx._usage_response_ledger.responses.append(  # pyright: ignore[reportPrivateUsage]
                         _billed_by_request(_interrupted_response, req_ctx.messages)
                     )
-                    capture_model_response_span_context(req_ctx, _interrupted_response, time_to_first_chunk)
-                    if agent_stream_holder[0]._model_stream_error is stream_error:  # pyright: ignore[reportPrivateUsage]
-                        raise stream_error
+                    capture_model_response_span_context(
+                        req_ctx,
+                        _interrupted_response,
+                        time_to_first_chunk,
+                        stream_error=self._stream_span_error(agent_stream_holder[0], stream_error),
+                    )
                 raise
             # Streaming core errors surface in the consumer task, which cancels this wrap task;
             # `on_model_request_error` cannot recover an error after streaming has begun.
@@ -4514,6 +4522,11 @@ class CallToolsNode(AgentNode[DepsT, NodeRunEndT]):
         if self._stream_error is not None:
             raise self._stream_error.with_traceback(self._stream_error.__traceback__)
         raise exceptions.AgentRunError('the stream should set `self._next_node` before it ends')  # pragma: no cover
+
+    @staticmethod
+    def _stream_span_error(agent_stream: result.AgentStream[Any, Any], stream_error: BaseException) -> Exception | None:
+        model_error = agent_stream._model_stream_error  # pyright: ignore[reportPrivateUsage]
+        return model_error if model_error is stream_error else None
 
     @asynccontextmanager
     async def stream(

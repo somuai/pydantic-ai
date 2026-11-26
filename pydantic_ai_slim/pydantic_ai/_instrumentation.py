@@ -89,7 +89,7 @@ _model_request_span_captures: ContextVar[
     tuple[tuple[ModelRequestContext, Callable[[ModelRequestContext], ModelRequestContext]], ...]
 ] = ContextVar('model_request_span_captures', default=())
 _model_response_span_captures: ContextVar[
-    tuple[tuple[ModelRequestContext, Callable[[ModelResponse | None, float | None], None]], ...]
+    tuple[tuple[ModelRequestContext, Callable[[ModelResponse | None, float | None, Exception | None], None]], ...]
 ] = ContextVar('model_response_span_captures', default=())
 
 
@@ -203,6 +203,7 @@ def capture_model_response_span_context(
     request_context: ModelRequestContext,
     response: ModelResponse | None,
     time_to_first_chunk: float | None = None,
+    stream_error: Exception | None = None,
 ) -> None:
     """Capture a response before an after hook can reject it when instrumentation is active.
 
@@ -211,12 +212,13 @@ def capture_model_response_span_context(
     """
     for owner, capture in _model_response_span_captures.get():
         if owner is request_context:
-            capture(response, time_to_first_chunk)
+            capture(response, time_to_first_chunk, stream_error)
 
 
 @contextmanager
 def model_response_span_capture(
-    request_context: ModelRequestContext, capture: Callable[[ModelResponse | None, float | None], None]
+    request_context: ModelRequestContext,
+    capture: Callable[[ModelResponse | None, float | None, Exception | None], None],
 ) -> Generator[None]:
     """Scope response capture to the active instrumentation wrapper."""
     token = _model_response_span_captures.set((*_model_response_span_captures.get(), (request_context, capture)))
