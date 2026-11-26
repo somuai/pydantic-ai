@@ -80,7 +80,7 @@ class _PrefixedAddedToolsToolset(WrapperToolset[AgentDepsT]):
 
     inner: AbstractToolset[AgentDepsT]
     prefix: str
-    _added_names: set[str] = field(default_factory=set, init=False, repr=False)
+    _added_names: set[str] = field(default_factory=lambda: set[str](), init=False, repr=False)
 
     @property
     def tool_name_conflict_hint(self) -> str:

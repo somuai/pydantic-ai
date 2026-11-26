@@ -2413,10 +2413,10 @@ async def test_prefix_tools_prefixes_wrapper_toolset_added_tools():
     from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, ToolsetTool, WrapperToolset
 
     @dataclass
-    class _AddingWrapperToolset(WrapperToolset[None]):
+    class _AddingWrapperToolset(WrapperToolset[Any]):
         tag: str
 
-        async def get_tools(self, ctx: RunContext[None]) -> dict[str, ToolsetTool[None]]:
+        async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
             tools = dict(await super().get_tools(ctx))
             helper = FunctionToolset()
 
@@ -2428,17 +2428,17 @@ async def test_prefix_tools_prefixes_wrapper_toolset_added_tools():
             return tools
 
         async def call_tool(
-            self, name: str, tool_args: dict[str, Any], ctx: RunContext[None], tool: ToolsetTool[None]
+            self, name: str, tool_args: dict[str, Any], ctx: RunContext[Any], tool: ToolsetTool[Any]
         ) -> Any:
             if name == 'run_code':
                 return f'{self.tag}:{tool_args["code"]}'
             return await super().call_tool(name, tool_args, ctx, tool)
 
     @dataclass
-    class _WrapperCapability(AbstractCapability[None]):
+    class _WrapperCapability(AbstractCapability[Any]):
         tag: str
 
-        def get_wrapper_toolset(self, toolset: AbstractToolset[None]) -> AbstractToolset[None]:
+        def get_wrapper_toolset(self, toolset: AbstractToolset[Any]) -> AbstractToolset[Any]:
             return _AddingWrapperToolset(wrapped=toolset, tag=self.tag)
 
     seen_tools: list[str] = []
